@@ -16,6 +16,9 @@ namespace RevitMCPCommandSet.Models.Documentation
         [JsonProperty("id")] public long Id { get; set; }
         [JsonProperty("name")] public string Name { get; set; }
         [JsonProperty("kind", NullValueHandling = NullValueHandling.Ignore)] public string Kind { get; set; }
+        // Views on a sheet only: the viewport element and its box on the sheet (paper mm: minX, minY, maxX, maxY).
+        [JsonProperty("viewportId", NullValueHandling = NullValueHandling.Ignore)] public long? ViewportId { get; set; }
+        [JsonProperty("boxMm", NullValueHandling = NullValueHandling.Ignore)] public double[] BoxMm { get; set; }
     }
 
     public class DocLevelInfo
