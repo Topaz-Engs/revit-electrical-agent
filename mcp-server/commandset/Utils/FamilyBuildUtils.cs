@@ -320,6 +320,178 @@ namespace RevitMCPCommandSet.Utils
             return n;
         }
 
+        private static Color ParseColor(string s)
+        {
+            switch (Normalize(s))
+            {
+                case "red": return new Color(255, 0, 0);
+                case "blue": return new Color(0, 0, 255);
+                case "green": return new Color(0, 128, 0);
+                case "black": case "": return new Color(0, 0, 0);
+            }
+            string hex = (s ?? "").Trim().TrimStart('#');
+            if (hex.Length == 6 && int.TryParse(hex, System.Globalization.NumberStyles.HexNumber, null, out int v))
+                return new Color((byte)(v >> 16), (byte)(v >> 8 & 255), (byte)(v & 255));
+            return new Color(0, 0, 0);
+        }
+
+        /// <summary>
+        /// Builds a generic-annotation family (lines, circles, text, solid fills; printed mm) and saves it to a temp file.
+        /// Text cannot live directly in a model family, so a labelled symbol has to be a nested annotation.
+        /// Returns the .rfa path, or null with a warning.
+        /// </summary>
+        public static string BuildAnnotationFamily(Application app, string name, AnnotationSymbolInfo info, List<string> warnings)
+        {
+            string template = FindTemplate(app, "Generic Annotation", out _);
+            if (template == null) { warnings.Add("No 'Generic Annotation' family template found; the annotation symbol was skipped."); return null; }
+            Document ann = app.NewFamilyDocument(template);
+            if (ann == null) { warnings.Add($"Revit could not open {template}; the annotation symbol was skipped."); return null; }
+            try
+            {
+                var t = StartSilent(ann, "MCP: annotation symbol", out var pre);
+                View view = new FilteredElementCollector(ann).OfClass(typeof(View)).Cast<View>()
+                    .FirstOrDefault(v => !v.IsTemplate && v.ViewType != ViewType.ProjectBrowser && v.ViewType != ViewType.SystemBrowser && v.ViewType != ViewType.Internal && v.ViewType != ViewType.Undefined);
+                if (view == null) { t.RollBack(); warnings.Add("The annotation template has no drawing view."); return null; }
+
+                // The template ships with an instruction note.
+                var notes = new FilteredElementCollector(ann).OfClass(typeof(TextNote)).ToElementIds();
+                if (notes.Count > 0) ann.Delete(notes);
+
+                Color color = ParseColor(info.Color);
+                GraphicsStyle lineStyle = null;
+                try
+                {
+                    Category famCat = ann.OwnerFamily.FamilyCategory;
+                    string subName = $"Symbol {color.Red}-{color.Green}-{color.Blue}";
+                    Category sub = famCat.SubCategories.Contains(subName) ? famCat.SubCategories.get_Item(subName) : ann.Settings.Categories.NewSubcategory(famCat, subName);
+                    sub.LineColor = color;
+                    lineStyle = sub.GetGraphicsStyle(GraphicsStyleType.Projection);
+                }
+                catch (Exception ex) { warnings.Add($"Symbol line colour: {ex.Message}"); }
+
+                XYZ P(double x, double y) => new XYZ(ElectricalUtils.MmToFt(x), ElectricalUtils.MmToFt(y), 0);
+                void Draw(Curve c)
+                {
+                    var dc = ann.FamilyCreate.NewDetailCurve(view, c);
+                    if (lineStyle != null) try { dc.LineStyle = lineStyle; } catch { }
+                }
+
+                // Fills first, so the lines and the text sit on top of them.
+                foreach (var f in info.Fills ?? new List<SymbolFillInfo>())
+                {
+                    try
+                    {
+                        Color fc = ParseColor(f.Color);
+                        string typeName = $"Solid {fc.Red}-{fc.Green}-{fc.Blue}";
+                        var types = new FilteredElementCollector(ann).OfClass(typeof(FilledRegionType)).Cast<FilledRegionType>().ToList();
+                        var frt = types.FirstOrDefault(x => x.Name == typeName) ?? types.First().Duplicate(typeName) as FilledRegionType;
+                        var solid = new FilteredElementCollector(ann).OfClass(typeof(FillPatternElement)).Cast<FillPatternElement>().FirstOrDefault(x => x.GetFillPattern().IsSolidFill);
+                        if (solid != null) frt.ForegroundPatternId = solid.Id;
+                        frt.ForegroundPatternColor = fc;
+                        double x1 = Math.Min(f.X1, f.X2), x2 = Math.Max(f.X1, f.X2), y1 = Math.Min(f.Y1, f.Y2), y2 = Math.Max(f.Y1, f.Y2);
+                        var loop = CurveLoop.Create(new List<Curve>
+                        {
+                            Line.CreateBound(P(x1, y1), P(x2, y1)), Line.CreateBound(P(x2, y1), P(x2, y2)),
+                            Line.CreateBound(P(x2, y2), P(x1, y2)), Line.CreateBound(P(x1, y2), P(x1, y1)),
+                        });
+                        var region = FilledRegion.Create(ann, frt.Id, view.Id, new List<CurveLoop> { loop });
+                        if (lineStyle != null) try { region.SetLineStyleId(lineStyle.Id); } catch { }
+                    }
+                    catch (Exception ex) { warnings.Add($"Symbol fill: {ex.Message}"); }
+                }
+
+                foreach (var l in info.Lines ?? new List<SymbolLineInfo>())
+                {
+                    try
+                    {
+                        var a = P(l.X1, l.Y1); var b = P(l.X2, l.Y2);
+                        if (a.DistanceTo(b) >= app.ShortCurveTolerance) Draw(Line.CreateBound(a, b));
+                    }
+                    catch (Exception ex) { warnings.Add($"Symbol line: {ex.Message}"); }
+                }
+                foreach (var c in info.Circles ?? new List<SymbolCircleInfo>())
+                {
+                    try
+                    {
+                        double r = ElectricalUtils.MmToFt(c.Radius);
+                        if (c.StartAngle.HasValue && c.EndAngle.HasValue)
+                            Draw(Arc.Create(P(c.X, c.Y), r, c.StartAngle.Value * Math.PI / 180, c.EndAngle.Value * Math.PI / 180, XYZ.BasisX, XYZ.BasisY));
+                        else
+                        {
+                            Draw(Arc.Create(P(c.X, c.Y), r, 0, Math.PI, XYZ.BasisX, XYZ.BasisY));
+                            Draw(Arc.Create(P(c.X, c.Y), r, Math.PI, 2 * Math.PI, XYZ.BasisX, XYZ.BasisY));
+                        }
+                    }
+                    catch (Exception ex) { warnings.Add($"Symbol circle: {ex.Message}"); }
+                }
+
+                foreach (var tx in info.Texts ?? new List<SymbolTextInfo>())
+                {
+                    if (string.IsNullOrWhiteSpace(tx.Text)) continue;
+                    try
+                    {
+                        string typeName = $"{info.Font} {tx.Size:0.##}mm {color.Red}-{color.Green}-{color.Blue}";
+                        var types = new FilteredElementCollector(ann).OfClass(typeof(TextNoteType)).Cast<TextNoteType>().ToList();
+                        var tt = types.FirstOrDefault(x => x.Name == typeName);
+                        if (tt == null)
+                        {
+                            var seed = types.FirstOrDefault() ?? ann.GetElement(ann.GetDefaultElementTypeId(ElementTypeGroup.TextNoteType)) as TextNoteType;
+                            tt = seed.Duplicate(typeName) as TextNoteType;
+                            tt.get_Parameter(BuiltInParameter.TEXT_SIZE)?.Set(ElectricalUtils.MmToFt(tx.Size));
+                            if (!string.IsNullOrWhiteSpace(info.Font)) tt.get_Parameter(BuiltInParameter.TEXT_FONT)?.Set(info.Font);
+                            tt.get_Parameter(BuiltInParameter.LINE_COLOR)?.Set(color.Red + color.Green * 256 + color.Blue * 65536);
+                            tt.get_Parameter(BuiltInParameter.TEXT_BACKGROUND)?.Set(1); // transparent
+                        }
+                        var opts = new TextNoteOptions(tt.Id)
+                        {
+                            HorizontalAlignment = HorizontalTextAlignment.Center,
+                            VerticalAlignment = VerticalTextAlignment.Middle,
+                            Rotation = tx.Rotation * Math.PI / 180,
+                        };
+                        TextNote.Create(ann, view.Id, P(tx.X, tx.Y), tx.Text, opts);
+                    }
+                    catch (Exception ex) { warnings.Add($"Symbol text '{tx.Text}': {ex.Message}"); }
+                }
+
+                t.Commit();
+                if (pre.RolledBack) { warnings.Add("Revit rolled the annotation symbol back: " + string.Join("; ", pre.Messages)); return null; }
+                string dir = Path.Combine(Path.GetTempPath(), "RevitClaude-symbols");
+                Directory.CreateDirectory(dir);
+                string path = Path.Combine(dir, name + ".rfa");
+                ann.SaveAs(path, new SaveAsOptions { OverwriteExistingFile = true });
+                return path;
+            }
+            catch (Exception ex) { warnings.Add($"Annotation symbol: {ex.Message}"); return null; }
+            finally { ann.Close(false); }
+        }
+
+        /// <summary>Loads the annotation family into the host family and places it at the origin of the plan view. Call inside the host transaction.</summary>
+        public static bool PlaceAnnotationSymbol(Document famDoc, string annotationPath, List<string> warnings)
+        {
+            try
+            {
+                famDoc.LoadFamily(annotationPath, new OverwriteFamilyLoadOptions(), out Family annFam);
+                if (annFam == null)
+                    annFam = new FilteredElementCollector(famDoc).OfClass(typeof(Family)).Cast<Family>()
+                        .FirstOrDefault(f => string.Equals(f.Name, Path.GetFileNameWithoutExtension(annotationPath), StringComparison.OrdinalIgnoreCase));
+                if (annFam == null) { warnings.Add("The annotation symbol did not load into the family."); return false; }
+                var sym = famDoc.GetElement(annFam.GetFamilySymbolIds().First()) as FamilySymbol;
+                if (!sym.IsActive) sym.Activate();
+                View plan = new FilteredElementCollector(famDoc).OfClass(typeof(ViewPlan)).Cast<ViewPlan>()
+                    .FirstOrDefault(v => !v.IsTemplate && v.ViewType == ViewType.FloorPlan);
+                if (plan == null) { warnings.Add("The family has no plan view for the annotation symbol."); return false; }
+                famDoc.FamilyCreate.NewFamilyInstance(XYZ.Zero, sym, plan);
+
+                // Without this the symbol disappears in plan when the family sits on a vertical face (a wall).
+                bool kept = false;
+                foreach (Parameter p in famDoc.OwnerFamily.Parameters)
+                    if (p.Definition?.Name == "Maintain Annotation Orientation" && !p.IsReadOnly) { p.Set(1); kept = true; }
+                if (!kept) warnings.Add("'Maintain Annotation Orientation' was not set; on a wall the symbol may not show in plan.");
+                return true;
+            }
+            catch (Exception ex) { warnings.Add($"Annotation symbol not placed: {ex.Message}"); return false; }
+        }
+
         // ------------------------------------------------------------------ connectors
 
         private static XYZ FaceDirection(string face)

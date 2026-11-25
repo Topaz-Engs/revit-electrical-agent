@@ -61,6 +61,28 @@ export function registerCreateFamilyTool(server: McpServer) {
         })).optional().default([]),
         z: z.number().optional().default(0),
       }).optional().describe("2D symbol in mm at 1:1, visible in plan/RCP only"),
+      annotationSymbol: z.object({
+        lines: z.array(z.object({ x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number() })).optional().default([]),
+        circles: z.array(z.object({
+          x: z.number(), y: z.number(), radius: z.number(),
+          startAngle: z.number().optional(), endAngle: z.number().optional(),
+        })).optional().default([]),
+        texts: z.array(z.object({
+          text: z.string(), x: z.number(), y: z.number(),
+          size: z.number().optional().default(2).describe("Printed text height in mm"),
+          rotation: z.number().optional().default(0).describe("Degrees, counter-clockwise"),
+        })).optional().default([]),
+        fills: z.array(z.object({
+          x1: z.number(), y1: z.number(), x2: z.number(), y2: z.number(),
+          color: z.string().optional().default("blue"),
+        })).optional().default([]).describe("Solid-filled rectangles, drawn under the lines and text"),
+        color: z.string().optional().default("red").describe("Lines and text: red | blue | green | black | #RRGGBB"),
+        font: z.string().optional().default("Arial"),
+      }).optional().describe(
+        "A labelled symbol: a nested generic annotation with lines, circles, TEXT and filled rectangles, in printed mm (same size at every scale). " +
+          "Use it instead of planSymbol when the symbol needs a text label (e.g. 'D17'). Shows in plan also when the family sits on a wall face."
+      ),
+      workPlaneBased: z.boolean().optional().default(false).describe("Make a non-hosted family work-plane based, like the Topaz socket families"),
       parameters: z.array(familyParameterSchema).optional().default([]),
       connector: familyConnectorSchema.optional(),
       types: z.array(z.object({
