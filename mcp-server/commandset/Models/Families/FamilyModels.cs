@@ -18,6 +18,10 @@ namespace RevitMCPCommandSet.Models.Families
         /// <summary>Extrude downwards from z (ceiling fixtures hanging below the host face).</summary>
         [JsonProperty("downward")] public bool Downward { get; set; }
         [JsonProperty("material")] public string Material { get; set; }
+        /// <summary>polygon: closed outline as [x, y] pairs in mm, relative to x/y.</summary>
+        [JsonProperty("points")] public List<double[]> Points { get; set; }
+        /// <summary>Material colour and edge colour (own subcategory): red | blue | green | black | #RRGGBB.</summary>
+        [JsonProperty("color")] public string Color { get; set; }
         /// <summary>Show this solid in plan/RCP. False when a 2D symbol represents the family in plan.</summary>
         [JsonProperty("visibleInPlan")] public bool VisibleInPlan { get; set; } = true;
     }

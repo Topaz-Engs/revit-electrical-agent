@@ -23,7 +23,9 @@ export const familyConnectorSchema = z.object({
 });
 
 const solidSchema = z.object({
-  shape: z.enum(["box", "cylinder"]).default("box"),
+  shape: z.enum(["box", "cylinder", "polygon"]).default("box"),
+  points: z.array(z.array(z.number()).length(2)).optional().describe("polygon: closed outline as [x, y] pairs in mm, relative to x/y"),
+  color: z.string().optional().describe("Material and edge colour: red | blue | green | black | #RRGGBB"),
   width: z.number().optional().default(100).describe("mm along X (box)"),
   depth: z.number().optional().default(100).describe("mm along Y (box)"),
   height: z.number().optional().default(50).describe("mm along Z"),

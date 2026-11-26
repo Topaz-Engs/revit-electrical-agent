@@ -245,7 +245,12 @@ namespace RevitMCPCommandSet.Utils
             double z = ElectricalUtils.MmToFt(s.Z) - (s.Downward ? h : 0);
             XYZ c = new XYZ(ElectricalUtils.MmToFt(s.X), ElectricalUtils.MmToFt(s.Y), z);
             var profile = new CurveArray();
-            if (Normalize(s.Shape).StartsWith("cyl") || Normalize(s.Shape) == "disc" || Normalize(s.Shape) == "round")
+            if (s.Points != null && s.Points.Count >= 3)
+            {
+                var p = s.Points.Select(q => c + new XYZ(ElectricalUtils.MmToFt(q[0]), ElectricalUtils.MmToFt(q[1]), 0)).ToList();
+                for (int i = 0; i < p.Count; i++) profile.Append(Line.CreateBound(p[i], p[(i + 1) % p.Count]));
+            }
+            else if (Normalize(s.Shape).StartsWith("cyl") || Normalize(s.Shape) == "disc" || Normalize(s.Shape) == "round")
             {
                 double r = ElectricalUtils.MmToFt(Math.Max(1, s.Diameter)) / 2;
                 profile.Append(Arc.Create(c, r, 0, Math.PI, XYZ.BasisX, XYZ.BasisY));
@@ -262,11 +267,23 @@ namespace RevitMCPCommandSet.Utils
             var plane = SketchPlane.Create(famDoc, Plane.CreateByNormalAndOrigin(XYZ.BasisZ, c));
             var ext = famDoc.FamilyCreate.NewExtrusion(true, arr, plane, h);
 
-            if (!string.IsNullOrWhiteSpace(s.Material))
+            bool colored = !string.IsNullOrWhiteSpace(s.Color);
+            if (!string.IsNullOrWhiteSpace(s.Material) || colored)
             {
-                var mat = GetOrCreateMaterial(famDoc, s.Material);
+                var mat = GetOrCreateMaterial(famDoc, string.IsNullOrWhiteSpace(s.Material) ? "Color " + s.Color.Trim() : s.Material);
+                if (mat != null && colored) mat.Color = ParseColor(s.Color);
                 var mp = ext.get_Parameter(BuiltInParameter.MATERIAL_ID_PARAM);
                 if (mat != null && mp != null && !mp.IsReadOnly) mp.Set(mat.Id);
+            }
+            if (colored)
+            {
+                // Edge colour in views comes from the subcategory, not from the material.
+                Color col = ParseColor(s.Color);
+                Category famCat = famDoc.OwnerFamily.FamilyCategory;
+                string subName = $"Color {col.Red}-{col.Green}-{col.Blue}";
+                Category sub = famCat.SubCategories.Contains(subName) ? famCat.SubCategories.get_Item(subName) : famDoc.Settings.Categories.NewSubcategory(famCat, subName);
+                sub.LineColor = col;
+                ext.Subcategory = sub;
             }
             if (!s.VisibleInPlan)
             {
