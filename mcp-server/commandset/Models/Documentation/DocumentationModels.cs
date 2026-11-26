@@ -334,4 +334,30 @@ namespace RevitMCPCommandSet.Models.Documentation
         [JsonProperty("folder")] public string Folder { get; set; }
         [JsonProperty("files")] public List<string> Files { get; set; } = new List<string>();
     }
+
+    // ------------------------------------------------------------------ capture_view
+
+    public class CaptureViewRequest
+    {
+        /// <summary>An .rfa to open in the background, capture and close without saving. Empty: the active document.</summary>
+        [JsonProperty("familyPath")] public string FamilyPath { get; set; }
+        /// <summary>active | 3d | a view name</summary>
+        [JsonProperty("view")] public string View { get; set; } = "active";
+        /// <summary>whole | visible (what is on screen now, active view only)</summary>
+        [JsonProperty("region")] public string Region { get; set; } = "whole";
+        /// <summary>shaded | hiddenLine | wireframe | realistic | consistentColors. Applied with familyPath only.</summary>
+        [JsonProperty("visualStyle")] public string VisualStyle { get; set; }
+        /// <summary>top | bottom | front | back | left | right. 3D views, applied with familyPath only.</summary>
+        [JsonProperty("orientation")] public string Orientation { get; set; }
+        [JsonProperty("fileName")] public string FileName { get; set; }
+        [JsonProperty("pixelSize")] public int PixelSize { get; set; } = 1600;
+    }
+
+    public class CaptureViewResult
+    {
+        [JsonProperty("file")] public string File { get; set; }
+        [JsonProperty("document")] public string Document { get; set; }
+        [JsonProperty("view")] public string View { get; set; }
+        [JsonProperty("viewType")] public string ViewType { get; set; }
+    }
 }

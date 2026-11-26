@@ -77,4 +77,11 @@ namespace RevitMCPCommandSet.Commands.Documentation
         // The MCP client gives up after 120 s, so stop waiting a little earlier.
         public ExportViewsCommand(UIApplication uiApp) : base(new ExportViewsEventHandler(), uiApp, 115000) { }
     }
+
+    public class CaptureViewCommand : ElectricalCommandBase<CaptureViewRequest, CaptureViewResult>
+    {
+        public override string CommandName => "capture_view";
+        protected override string InputProperty => null;
+        public CaptureViewCommand(UIApplication uiApp) : base(new CaptureViewEventHandler(), uiApp, 115000) { }
+    }
 }
