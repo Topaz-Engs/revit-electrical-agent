@@ -16,7 +16,7 @@ function Log($m) { Write-Host $m; Add-Content -Path (Join-Path $state 'publish-m
 $src = $Mirror -replace '\\', '/'
 if (@(git config --global --get-all safe.directory) -notcontains $src) { git config --global --add safe.directory $src }
 if (-not (Test-Path $Mirror)) {
-    git init --quiet --bare $Mirror
+    git init --quiet --bare --initial-branch=main $Mirror
     if ($LASTEXITCODE -ne 0) { Log "git init $Mirror FAILED"; exit 1 }
     # Every user may modify files on the share, and every employee PC builds and runs what is in here:
     # only this user (plus SYSTEM and Administrators) may write; Users only read.
