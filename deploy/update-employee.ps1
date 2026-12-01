@@ -1,4 +1,6 @@
-# Keeps an employee PC on origin/main: fetch, and when main moved and Revit is closed, rebuild the add-in + server.
+# Keeps an employee PC on main: fetch, and when main moved and Revit is closed, rebuild the add-in + server.
+# main comes from the read-only mirror on Q: (deploy\publish-mirror.ps1 fills it from GitHub on Saher's PC),
+# so employee PCs need no GitHub access and the repo can be private.
 # First run (installs and registers the hourly task):
 #   powershell -ExecutionPolicy Bypass -File deploy\update-employee.ps1 -Force -Register
 # -DryRun changes nothing and prints what a run would do.
@@ -7,6 +9,7 @@ param(
     [switch]$Register,
     [switch]$DryRun,
     [string]$Shared = 'Q:\CLAUDE AUTODESK',
+    [string]$Mirror = 'Q:\CLAUDE AUTODESK\revit\revit-electrical-agent.git',
     [string[]]$RevitYears = @('2025', '2026')
 )
 $ErrorActionPreference = 'Stop'
@@ -45,10 +48,27 @@ function Sync-CommandRegistry($year) {
 }
 
 if ((git -C $repo rev-parse --abbrev-ref HEAD) -ne 'main') { Log 'Not on main: this is a development checkout, nothing done.'; exit 1 }
-git -C $repo fetch --quiet origin main
-if ($LASTEXITCODE -ne 0) { Log 'git fetch failed (no network?). Will retry.'; exit 0 }
-$remote = git -C $repo rev-parse origin/main
+# Fetched into its own ref, not origin: on a developer PC origin is GitHub and is shared by every worktree.
+if (-not (Test-Path $Mirror)) { Log "Update source not found: $Mirror (Q: not connected?). Will retry."; exit 1 }
+$src = $Mirror -replace '\\', '/'
+# The mirror belongs to Saher, not to this user; without this git refuses it as "dubious ownership".
+if (@(git config --global --get-all safe.directory) -notcontains $src) { git config --global --add safe.directory $src }
+$ErrorActionPreference = 'Continue'   # git writes progress to stderr; Windows PowerShell would throw on it
+$out = git -C $repo fetch --quiet $src '+refs/heads/main:refs/remotes/q-mirror/main' 2>&1 | ForEach-Object { if ($_ -is [Management.Automation.ErrorRecord]) { $_.TargetObject } else { $_ } } | Out-String
+$code = $LASTEXITCODE
+$ErrorActionPreference = 'Stop'
+if ($code -ne 0) { Log "git fetch from $Mirror FAILED (exit $code): $($out.Trim()). Will retry."; exit 1 }
+$remote = git -C $repo rev-parse q-mirror/main
 $installed = if (Test-Path $marker) { (Get-Content $marker -Raw).Trim() } else { '' }
+if (-not $DryRun) {
+    # One file per PC on Q:, so Saher can see who updates from the mirror and what each PC runs.
+    $status = Join-Path $Shared "revit\updates\$env:COMPUTERNAME.txt"
+    try {
+        New-Item -ItemType Directory -Force (Split-Path $status) | Out-Null
+        Set-Content -Path $status -Encoding UTF8 -Value ("{0:yyyy-MM-dd HH:mm}  user=$env:USERNAME  installed=$installed  mirror=$remote" -f (Get-Date))
+    }
+    catch { Log "Could not write $status : $_" }
+}
 if ($remote -eq $installed -and -not $Force) { if ($DryRun) { Write-Host "Up to date ($($remote.Substring(0, 8)))." }; exit 0 }
 
 # The add-in DLLs are locked while Revit runs; the next hourly run or the next logon picks the update up.
@@ -62,7 +82,7 @@ if ($DryRun) {
     exit 0
 }
 
-git -C $repo reset --hard --quiet origin/main
+git -C $repo reset --hard --quiet $remote
 foreach ($y in $years) {
     powershell -NoProfile -ExecutionPolicy Bypass -File "$repo\mcp-server\install-electrical.ps1" -RevitYear $y *>> (Join-Path $state "build-$y.log")
     if ($LASTEXITCODE -ne 0) { Log "Install for Revit $y FAILED (see $state\build-$y.log). Will retry."; exit 1 }
