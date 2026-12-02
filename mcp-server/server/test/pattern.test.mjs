@@ -57,6 +57,40 @@ function snapshot(withDevices) {
 
 const cfg = DEFAULT_OFFICE_CONFIG;
 
+/** Three identical floors on one plan (the test building in C:\Topaz\test-models): floor 0 has a socket and a light,
+ * floor 1 a socket placed without a room key, so only its height tells which floor it is on. */
+function stackedSnapshot() {
+  const floors = [0, 1, 2].map((n) => apartment({ prefix: `${n}A`, level: String(n), dx: 0, z: n * 3000 }));
+  const el = (id, bic, family, x, y, z, roomKey) => ({ id, category: bic.replace("OST_", ""), builtInCategory: bic, family, type: "", typeId: 1, xyzMm: [x, y, z], roomKey, parameters: {} });
+  return { schemaVersion: 2, exportedAt: "", revitVersion: "2025", document: { title: "t", path: "", isWorkshared: false, projectInfo: {} },
+    levels: [0, 1, 2, 3].map((n) => ({ id: n + 1, name: String(n), elevationMm: n * 3000 })), links: [], categoryCounts: {},
+    rooms: floors.flatMap((f) => f.rooms), doors: floors.flatMap((f) => f.doors), furniture: floors.flatMap((f) => f.furniture), windows: [], walls: [],
+    elements: [
+      el(1, "OST_ElectricalFixtures", "TPZ Socket Double", 900, 100, 400, "0A-MBR"),
+      el(2, "OST_LightingFixtures", "TPZ Downlight", 2000, 1750, 2700, "0A-MBR"),
+      el(3, "OST_ElectricalFixtures", "TPZ Socket Double", 3100, 100, 3400, undefined),
+    ], raceways: [], panels: [], circuitsWithoutPanel: [], distributionSystems: [], warnings: [] };
+}
+
+test("stacked identical floors: a unit takes only its own floor's level, doors, furniture and devices", () => {
+  const snap = stackedSnapshot();
+  const g = buildUnit(snap, { roomFilter: "0A-" }, cfg);
+  assert.equal(g.levelName, "0");
+  assert.equal(g.unit.baseZ, 0);
+  assert.equal(g.unit.features.filter((f) => f.kind === "door").length, 1);
+  assert.equal(g.unit.features.filter((f) => f.kind === "bed").length, 1);
+  assert.deepEqual(g.unit.designed.map((d) => d.id).sort(), ["1", "2"]);
+  assert.ok(g.warnings.some((w) => w.includes("above the next level")), g.warnings.join("; "));
+
+  const up = buildUnit(snap, { roomFilter: "1A-" }, cfg);
+  assert.equal(up.levelName, "1");
+  assert.equal(up.unit.baseZ, 3000);
+  assert.deepEqual(up.unit.designed.map((d) => d.id), ["3"]);
+
+  // A level filter picks that floor's rooms only.
+  assert.deepEqual(buildUnit(snap, { levelName: "2" }, cfg).rooms.map((r) => r.number).sort(), ["2A-01", "2A-02"]);
+});
+
 test("office-config/default.json is the embedded default", () => {
   const file = JSON.parse(fs.readFileSync(path.join(here, "..", "..", "..", "office-config", "default.json"), "utf8"));
   assert.deepEqual(file.roomTypes.map((r) => r.id), cfg.roomTypes.map((r) => r.id));
