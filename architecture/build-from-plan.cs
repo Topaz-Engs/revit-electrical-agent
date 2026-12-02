@@ -140,15 +140,19 @@ try
             t.Start();
             foreach (var it in items.Where(i => i.kind == "openings"))
             {
-                var p = pt(it.j["at"], it.P);
+                var p = pt(it.j["at"], it.P) + new XYZ(0, 0, level.Elevation);   // wall curves sit at their level's height
                 var host = walls.OrderBy(w => ((LocationCurve)w.Location).Curve.Distance(p)).First();
                 if (((LocationCurve)host.Location).Curve.Distance(p) > mm(50)) { skipped.Add($"{level.Name}: no wall at opening {it.j}"); continue; }
                 var sym = symbolFor((string)it.j["type"]);
                 if (sym == null) { skipped.Add("no family for " + it.j["type"]); continue; }
                 if (!sym.IsActive) sym.Activate();
-                var inst = doc.Create.NewFamilyInstance(p + new XYZ(0, 0, level.Elevation), sym, host, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
-                if (it.j["sill"] != null) inst.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM)?.Set(mm(it.j["sill"]));
-                count((string)it.j["type"] == "window" || sym.Category.Id.Value == (long)BuiltInCategory.OST_Windows ? "windows" : "doors");
+                try
+                {
+                    var inst = doc.Create.NewFamilyInstance(p, sym, host, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                    if (it.j["sill"] != null) inst.get_Parameter(BuiltInParameter.INSTANCE_SILL_HEIGHT_PARAM)?.Set(mm(it.j["sill"]));
+                    count(sym.Category.Id.Value == (long)BuiltInCategory.OST_Windows ? "windows" : "doors");
+                }
+                catch (Exception ex) { skipped.Add($"{it.j["type"]}: {ex.Message}"); }
             }
             t.Commit();
         }
@@ -177,7 +181,9 @@ try
                 if (sym == null) { skipped.Add("no family for " + it.j["type"]); continue; }
                 if (!sym.IsActive) sym.Activate();
                 var p = pt(it.j["at"], it.P);
-                var inst = doc.Create.NewFamilyInstance(p + new XYZ(0, 0, level.Elevation), sym, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural);
+                FamilyInstance inst;
+                try { inst = doc.Create.NewFamilyInstance(p + new XYZ(0, 0, level.Elevation), sym, level, Autodesk.Revit.DB.Structure.StructuralType.NonStructural); }
+                catch (Exception ex) { skipped.Add($"{it.j["type"]} ({sym.FamilyName}): {ex.Message}"); continue; }
                 // "facing" = where the item's front looks in the plan (degrees, 0 = +X); "facing0" = where the family's front
                 // looks unrotated (most furniture: -90, toward the bottom of the plan). Mirroring applies to the facing.
                 double facing = ((double?)it.j["facing"] ?? -90) * Math.PI / 180;

@@ -11,9 +11,15 @@ var cats = new[] {
     BuiltInCategory.OST_SpecialityEquipment, BuiltInCategory.OST_Doors, BuiltInCategory.OST_Windows,
     BuiltInCategory.OST_FurnitureSystems
 };
-var opts = new OpenOptions();
-if (BasicFileInfo.Extract(src).IsWorkshared) opts.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
-var srcDoc = app.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(src), opts);
+// The source may already be the open document: Revit cannot open the same file twice.
+bool own = !string.Equals(document.PathName, src, StringComparison.OrdinalIgnoreCase);
+Document srcDoc = document;
+if (own)
+{
+    var opts = new OpenOptions();
+    if (BasicFileInfo.Extract(src).IsWorkshared) opts.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
+    srcDoc = app.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(src), opts);
+}
 var result = new Dictionary<string, Dictionary<string, List<string>>>();
 try
 {
@@ -27,6 +33,6 @@ try
         result[c.ToString()] = byFamily;
     }
 }
-finally { srcDoc.Close(false); }
+finally { if (own) srcDoc.Close(false); }
 System.IO.File.WriteAllText(outPath, Newtonsoft.Json.JsonConvert.SerializeObject(result, Newtonsoft.Json.Formatting.Indented), new System.Text.UTF8Encoding(false));
 return result.ToDictionary(kv => kv.Key, kv => kv.Value.Count);

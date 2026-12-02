@@ -8,9 +8,15 @@ var src = (string)parameters[0];
 var dir = (string)parameters[1];
 System.IO.Directory.CreateDirectory(dir);
 var app = document.Application;
-var opts = new OpenOptions();
-if (BasicFileInfo.Extract(src).IsWorkshared) opts.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
-var srcDoc = app.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(src), opts);
+// The source may already be the open document: Revit cannot open the same file twice.
+bool own = !string.Equals(document.PathName, src, StringComparison.OrdinalIgnoreCase);
+Document srcDoc = document;
+if (own)
+{
+    var opts = new OpenOptions();
+    if (BasicFileInfo.Extract(src).IsWorkshared) opts.DetachFromCentralOption = DetachFromCentralOption.DetachAndDiscardWorksets;
+    srcDoc = app.OpenDocumentFile(ModelPathUtils.ConvertUserVisiblePathToModelPath(src), opts);
+}
 var saved = new List<string>();
 var missing = new List<string>();
 try
@@ -25,5 +31,5 @@ try
         finally { famDoc.Close(false); }
     }
 }
-finally { srcDoc.Close(false); }
+finally { if (own) srcDoc.Close(false); }
 return new { saved, missing };
