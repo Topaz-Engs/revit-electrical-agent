@@ -336,7 +336,7 @@
           "type": "kitchen_counter",
           "at": [
             2500,
-            5600
+            5895
           ],
           "facing": -90
         },
@@ -344,7 +344,7 @@
           "type": "kitchen_sink",
           "at": [
             1500,
-            5600
+            5890
           ],
           "facing": -90
         },
@@ -360,7 +360,7 @@
           "type": "refrigerator",
           "at": [
             4500,
-            5600
+            5450
           ],
           "facing": -90
         },
@@ -368,7 +368,7 @@
           "type": "bed_double",
           "at": [
             6500,
-            2900
+            3930
           ],
           "facing": -90
         },
@@ -376,7 +376,7 @@
           "type": "bed_single",
           "at": [
             10000,
-            3000
+            3930
           ],
           "facing": -90
         },
@@ -392,15 +392,15 @@
           "type": "bath_sink",
           "at": [
             10750,
-            5750
+            5560
           ],
           "facing": -90
         },
         {
           "type": "bathtub",
           "at": [
-            10750,
-            4400
+            11950,
+            4965
           ],
           "facing": 90
         }
