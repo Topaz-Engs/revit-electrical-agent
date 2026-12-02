@@ -61,6 +61,7 @@ Copy this file as `CLAUDE.md` into the folder where you run `claude`.
   this model. 'Lighting Fixture ceiling based' for downlights, 'Electrical Equipment' (partType panelboard) for panels.
   Give it a power connector with voltage/poles/apparentLoad, a plan
   symbol when the solid is not readable in plan, types for each rating, and Type Mark. Name families with the prefix 'TPZ '.
+- After `create_family`, look at the result: `capture_view` with familyPath (orientation 'top' shows the face of a face-based family).
 - To read or change an existing family use `edit_family`; for a new rating of an existing type use `set_family_type`.
 - Confirm the plan (views, sheet numbers, families and types) with the engineer before creating them, as with model changes.
 

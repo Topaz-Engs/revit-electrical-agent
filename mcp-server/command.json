@@ -234,6 +234,11 @@
       "assemblyPath": "RevitMCPCommandSet.dll"
     },
     {
+      "commandName": "capture_view",
+      "description": "Picture of a view of the open document or of a family file",
+      "assemblyPath": "RevitMCPCommandSet.dll"
+    },
+    {
       "commandName": "create_family",
       "description": "Build a new family from a template and load it",
       "assemblyPath": "RevitMCPCommandSet.dll"

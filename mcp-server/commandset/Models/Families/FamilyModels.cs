@@ -18,6 +18,10 @@ namespace RevitMCPCommandSet.Models.Families
         /// <summary>Extrude downwards from z (ceiling fixtures hanging below the host face).</summary>
         [JsonProperty("downward")] public bool Downward { get; set; }
         [JsonProperty("material")] public string Material { get; set; }
+        /// <summary>polygon: closed outline as [x, y] pairs in mm, relative to x/y.</summary>
+        [JsonProperty("points")] public List<double[]> Points { get; set; }
+        /// <summary>Material colour and edge colour (own subcategory): red | blue | green | black | #RRGGBB.</summary>
+        [JsonProperty("color")] public string Color { get; set; }
         /// <summary>Show this solid in plan/RCP. False when a 2D symbol represents the family in plan.</summary>
         [JsonProperty("visibleInPlan")] public bool VisibleInPlan { get; set; } = true;
     }
@@ -47,6 +51,42 @@ namespace RevitMCPCommandSet.Models.Families
         [JsonProperty("circles")] public List<SymbolCircleInfo> Circles { get; set; } = new List<SymbolCircleInfo>();
         /// <summary>Elevation of the symbol plane in mm (0 = family origin).</summary>
         [JsonProperty("z")] public double Z { get; set; }
+    }
+
+    public class SymbolTextInfo
+    {
+        [JsonProperty("text")] public string Text { get; set; }
+        [JsonProperty("x")] public double X { get; set; }
+        [JsonProperty("y")] public double Y { get; set; }
+        /// <summary>Printed text height in mm.</summary>
+        [JsonProperty("size")] public double Size { get; set; } = 2;
+        /// <summary>Degrees, counter-clockwise.</summary>
+        [JsonProperty("rotation")] public double Rotation { get; set; }
+    }
+
+    public class SymbolFillInfo
+    {
+        [JsonProperty("x1")] public double X1 { get; set; }
+        [JsonProperty("y1")] public double Y1 { get; set; }
+        [JsonProperty("x2")] public double X2 { get; set; }
+        [JsonProperty("y2")] public double Y2 { get; set; }
+        /// <summary>red | blue | green | black | #RRGGBB</summary>
+        [JsonProperty("color")] public string Color { get; set; } = "blue";
+    }
+
+    /// <summary>
+    /// A nested generic-annotation symbol: lines, circles, text labels and solid-filled rectangles, in printed mm.
+    /// Unlike planSymbol it can carry text, and it prints at the same size at every view scale.
+    /// </summary>
+    public class AnnotationSymbolInfo
+    {
+        [JsonProperty("lines")] public List<SymbolLineInfo> Lines { get; set; } = new List<SymbolLineInfo>();
+        [JsonProperty("circles")] public List<SymbolCircleInfo> Circles { get; set; } = new List<SymbolCircleInfo>();
+        [JsonProperty("texts")] public List<SymbolTextInfo> Texts { get; set; } = new List<SymbolTextInfo>();
+        [JsonProperty("fills")] public List<SymbolFillInfo> Fills { get; set; } = new List<SymbolFillInfo>();
+        /// <summary>Colour of the lines and the text: red | blue | green | black | #RRGGBB</summary>
+        [JsonProperty("color")] public string Color { get; set; } = "red";
+        [JsonProperty("font")] public string Font { get; set; } = "Arial";
     }
 
     public class FamilyParameterInfo
@@ -95,6 +135,9 @@ namespace RevitMCPCommandSet.Models.Families
         [JsonProperty("partType")] public string PartType { get; set; }
         [JsonProperty("solids")] public List<FamilySolidInfo> Solids { get; set; } = new List<FamilySolidInfo>();
         [JsonProperty("planSymbol")] public PlanSymbolInfo PlanSymbol { get; set; }
+        [JsonProperty("annotationSymbol")] public AnnotationSymbolInfo AnnotationSymbol { get; set; }
+        /// <summary>Make a non-hosted family work-plane based (placed on any face or work plane), as the Topaz socket families are.</summary>
+        [JsonProperty("workPlaneBased")] public bool WorkPlaneBased { get; set; }
         [JsonProperty("parameters")] public List<FamilyParameterInfo> Parameters { get; set; } = new List<FamilyParameterInfo>();
         [JsonProperty("connector")] public FamilyConnectorInfo Connector { get; set; }
         [JsonProperty("types")] public List<FamilyTypeValues> Types { get; set; } = new List<FamilyTypeValues>();

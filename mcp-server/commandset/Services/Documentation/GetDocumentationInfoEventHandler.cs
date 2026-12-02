@@ -37,11 +37,17 @@ namespace RevitMCPCommandSet.Services.Documentation
                     if (bb != null)
                         si.SizeMm = $"{Math.Round(ElectricalUtils.FtToMm(bb.Max.X - bb.Min.X))} x {Math.Round(ElectricalUtils.FtToMm(bb.Max.Y - bb.Min.Y))}";
                 }
-                foreach (ElementId vid in s.GetAllPlacedViews())
+                foreach (ElementId vpId in s.GetAllViewports())
                 {
-                    if (Doc.GetElement(vid) is View pv)
+                    if (Doc.GetElement(vpId) is Viewport vp && Doc.GetElement(vp.ViewId) is View pv)
                     {
-                        si.Views.Add(new NamedId { Id = pv.Id.GetValue(), Name = pv.Name, Kind = pv.ViewType.ToString() });
+                        var o = vp.GetBoxOutline();
+                        double R(double ft) => Math.Round(ElectricalUtils.FtToMm(ft), 1);
+                        si.Views.Add(new NamedId
+                        {
+                            Id = pv.Id.GetValue(), Name = pv.Name, Kind = pv.ViewType.ToString(), ViewportId = vp.Id.GetValue(),
+                            BoxMm = new[] { R(o.MinimumPoint.X), R(o.MinimumPoint.Y), R(o.MaximumPoint.X), R(o.MaximumPoint.Y) },
+                        });
                         sheetOfView[pv.Id.GetValue()] = s.SheetNumber;
                     }
                 }

@@ -37,12 +37,27 @@ namespace RevitMCPCommandSet.Services.Families
             result.Template = Path.GetFileName(template);
             if (candidates.Count > 1) result.TemplateCandidates = candidates;
 
+            // Built before the host transaction opens: it is a separate family document.
+            string annotationPath = req.AnnotationSymbol == null ? null
+                : FamilyBuildUtils.BuildAnnotationFamily(app, result.FamilyName + " Symbol", req.AnnotationSymbol, Warnings);
+
             Document famDoc = app.NewFamilyDocument(template);
             if (famDoc == null) return Fail($"Revit could not open template {template}.");
             try
             {
                 var mgr = famDoc.FamilyManager;
                 var t = FamilyBuildUtils.StartSilent(famDoc, "MCP: build family", out var pre);
+
+                if (req.WorkPlaneBased)
+                {
+                    var wp = famDoc.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_WORK_PLANE_BASED);
+                    if (wp == null || wp.IsReadOnly) Warnings.Add("This template cannot be made work-plane based (it is hosted).");
+                    else
+                    {
+                        wp.Set(1);
+                        famDoc.OwnerFamily.get_Parameter(BuiltInParameter.FAMILY_ALWAYS_VERTICAL)?.Set(0);
+                    }
+                }
 
                 if (!string.IsNullOrWhiteSpace(req.Category))
                 {
@@ -85,6 +100,8 @@ namespace RevitMCPCommandSet.Services.Families
                     catch (Exception ex) { Warnings.Add($"Solid ({s.Shape}): {ex.Message}"); }
                 }
                 int symbolCurves = FamilyBuildUtils.DrawPlanSymbol(famDoc, req.PlanSymbol, Warnings);
+                if (annotationPath != null && FamilyBuildUtils.PlaceAnnotationSymbol(famDoc, annotationPath, Warnings))
+                    Warnings.Add("Annotation symbol nested and placed.");
 
                 if (req.Connector != null)
                 {

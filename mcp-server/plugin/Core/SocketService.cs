@@ -197,7 +197,15 @@ namespace revit_mcp_plugin.Core
                         break;
                     }
 
-                    string message = Encoding.UTF8.GetString(buffer, 0, bytesRead);
+                    // A request longer than the buffer arrives in several reads: keep reading until the JSON is whole.
+                    var pending = new MemoryStream();
+                    pending.Write(buffer, 0, bytesRead);
+                    string message = Encoding.UTF8.GetString(pending.ToArray());
+                    while (!IsCompleteJson(message) && (bytesRead = stream.Read(buffer, 0, buffer.Length)) > 0)
+                    {
+                        pending.Write(buffer, 0, bytesRead);
+                        message = Encoding.UTF8.GetString(pending.ToArray());
+                    }
                     System.Diagnostics.Trace.WriteLine($"收到消息: {message}\nReceived message: {message}");
 
                     string response = ProcessJsonRPCRequest(message);
@@ -216,6 +224,12 @@ namespace revit_mcp_plugin.Core
             {
                 tcpClient.Close();
             }
+        }
+
+        private static bool IsCompleteJson(string text)
+        {
+            try { Newtonsoft.Json.Linq.JToken.Parse(text); return true; }
+            catch (JsonReaderException) { return false; }
         }
 
         private string ProcessJsonRPCRequest(string requestJson)

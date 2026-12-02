@@ -16,6 +16,7 @@ All lengths are millimeters. None of them shows a Revit dialog; problems come ba
 | `create_wires` | Arc/chamfer wiring for existing circuits in a plan, device to device from the panel side, plus a home run. |
 | `create_annotations` | Text notes, detail polylines and circles in plans, drafting views (single-line/riser diagrams, legends) or on sheets. |
 | `export_views` | PNG/JPG (so Claude can look at its own drawing) or PDF (deliverable) of views and sheets, to Documents\RevitClaude\exports. |
+| `capture_view` | One PNG of one view, returned as an image: the open document as it is on screen, or a family file opened in the background (3D, shaded) and closed without saving. |
 
 ## Families
 
