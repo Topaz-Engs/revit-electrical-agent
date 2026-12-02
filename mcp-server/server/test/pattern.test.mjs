@@ -87,6 +87,11 @@ test("stacked identical floors: a unit takes only its own floor's level, doors, 
   assert.equal(up.unit.baseZ, 3000);
   assert.deepEqual(up.unit.designed.map((d) => d.id), ["3"]);
 
+  // A ceiling light whose origin sits above the next level (seen live: 3838 mm on a 3000 mm storey) stays on its own level.
+  snap.elements.push({ ...snap.elements[1], id: 4, xyzMm: [2000, 1750, 3838], level: "0" });
+  assert.deepEqual(buildUnit(snap, { roomFilter: "0A-" }, cfg).unit.designed.map((d) => d.id).sort(), ["1", "2", "4"]);
+  assert.deepEqual(buildUnit(snap, { roomFilter: "1A-" }, cfg).unit.designed.map((d) => d.id), ["3"]);
+
   // A level filter picks that floor's rooms only.
   assert.deepEqual(buildUnit(snap, { levelName: "2" }, cfg).rooms.map((r) => r.number).sort(), ["2A-01", "2A-02"]);
 });

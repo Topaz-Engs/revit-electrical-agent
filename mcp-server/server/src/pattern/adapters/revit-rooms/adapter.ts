@@ -330,9 +330,12 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
     if (!r) { r = nearestRoom(ep, rooms, cfg.hosting.wallAssignMaxMm ?? 400); inWall = !!r; }
     if (!r) continue;
     const z = e.xyzMm[2];
+    // Which floor: the device's own level when the snapshot names one (a ceiling light's origin can sit above the next
+    // level: Tpz TIKTOK at 3838 mm on a 0 / 3000 building), else its height.
+    const fz = snap.levels.find((l) => l.name === e.level)?.elevationMm ?? z;
     // Below this unit's floor: the device belongs to another floor (seen on real models at -350 / -5000); learning it would copy it into the wrong floor.
-    if (z < baseZ - 50) { belowFloor++; continue; }
-    if (z >= nextZ - 50) { aboveFloor++; continue; }
+    if (fz < baseZ - 50) { belowFloor++; continue; }
+    if (fz >= nextZ - 50) { aboveFloor++; continue; }
     const nw = nearestWall(ep, wallsByRoom.get(r.key)!);
     const onWall = inWall || (nw && nw.dist <= 250);
     const host = e.hostCategory?.toLowerCase().includes("ceiling") || (!onWall && z - baseZ > 2000) ? "ceiling" : onWall ? "wall" : "level";
