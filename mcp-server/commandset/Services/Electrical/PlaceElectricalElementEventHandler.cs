@@ -101,6 +101,16 @@ namespace RevitMCPCommandSet.Services.Electrical
             var placement = symbol.Family.FamilyPlacementType;
             if (mode == "auto")
                 mode = AutoMode(symbol, placement);
+            if ((mode == "ceiling" || mode == "floor") &&
+                (placement == FamilyPlacementType.OneLevelBased || placement == FamilyPlacementType.TwoLevelsBased))
+            {
+                // A non-hosted family cannot sit on a face: NewFamilyInstance(point, symbol, host, level) gives it a
+                // meaningless offset (a light asked at 2438 mm landed at 7000 mm, inside the floor above). Place it free
+                // at the requested height instead.
+                string note = $"'{symbol.FamilyName}' is not a hosted family: placed at the requested height on the level, not on a {mode}.";
+                if (!Warnings.Contains(note)) Warnings.Add(note);
+                mode = "level";
+            }
             r.HostMode = mode;
 
             FamilyInstance instance = null;

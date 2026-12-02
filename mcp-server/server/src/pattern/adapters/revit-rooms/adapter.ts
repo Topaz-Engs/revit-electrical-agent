@@ -82,20 +82,40 @@ export function dedupeDoors(doors: SnapshotDoor[]): SnapshotDoor[] {
  * Host level of a room by elevation: where its doors (or furniture) stand in host coordinates, nearest host level.
  * Linked rooms carry the architect's level names and elevations, which can differ from the host's.
  */
+const medianOf = (v: number[]) => { const a = [...v].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : undefined; };
+/**
+ * Identical floors stacked on one plan all match a room in 2D, so the doors and furniture found for a room come from
+ * every floor. Group their elevations into storeys (gap > 1500 mm) and keep the storey nearest the room's own
+ * elevation; with one storey this is the plain median, as before.
+ */
+export function storeyZ(zs: number[], refZ: number | undefined): number | undefined {
+  if (zs.length === 0) return undefined;
+  const sorted = [...zs].sort((a, b) => a - b);
+  const groups: number[][] = [[sorted[0]]];
+  for (const z of sorted.slice(1)) {
+    const g = groups[groups.length - 1];
+    if (z - g[g.length - 1] > 1500) groups.push([z]); else g.push(z);
+  }
+  if (groups.length === 1) return medianOf(groups[0]);
+  const pick = refZ === undefined
+    ? groups.reduce((a, b) => (b.length > a.length ? b : a))
+    : groups.reduce((a, b) => (Math.abs(medianOf(b)! - refZ) < Math.abs(medianOf(a)! - refZ) ? b : a));
+  return medianOf(pick);
+}
+
 const floorZCache = new WeakMap<ModelSnapshot, Map<string, number | undefined>>();
 export function roomHostLevel(snap: ModelSnapshot, room: SnapshotRoom): string | undefined {
-  const median = (v: number[]) => { const a = [...v].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : undefined; };
   // Floor of the whole (source, link level) group from its doors: rooms without doors (open kitchens) inherit it.
   let cache = floorZCache.get(snap);
   if (!cache) { cache = new Map(); floorZCache.set(snap, cache); }
   const groupKey = `${room.source}|${room.level}`;
   if (!cache.has(groupKey)) {
     const group = snap.rooms.filter((r) => r.source === room.source && r.level === room.level && r.boundaryMm && r.boundaryMm.length >= 3);
-    cache.set(groupKey, median(snap.doors.filter((d) => doorRooms(d, group).length).map((d) => d.xyzMm[2])));
+    cache.set(groupKey, storeyZ(snap.doors.filter((d) => doorRooms(d, group).length).map((d) => d.xyzMm[2]), group[0]?.baseElevationMm));
   }
-  const z = median(snap.doors.filter((d) => doorRooms(d, [room]).length).map((d) => d.xyzMm[2]))
+  const z = storeyZ(snap.doors.filter((d) => doorRooms(d, [room]).length).map((d) => d.xyzMm[2]), room.baseElevationMm)
     ?? cache.get(groupKey)
-    ?? median((snap.furniture ?? []).filter((f) => f.roomKey === room.key || pointInPolygonLoose(p2(f.xyzMm), room)).map((f) => f.bboxMinMm[2]))
+    ?? storeyZ((snap.furniture ?? []).filter((f) => f.roomKey === room.key || pointInPolygonLoose(p2(f.xyzMm), room)).map((f) => f.bboxMinMm[2]), room.baseElevationMm)
     ?? room.baseElevationMm;
   if (z === undefined || !snap.levels.length) return room.level;
   if (snap.levels.some((l) => l.name === room.level && Math.abs(l.elevationMm - z) <= 1500)) return room.level;
@@ -203,15 +223,19 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
   // Floor elevation. Linked rooms carry the architect's level names and elevations ("09" at 9140 where the host says
   // "02" at 7580), so never trust the name: the floor is where the apartment's doors (and furniture) stand in host
   // coordinates; the host level is the one nearest that elevation.
-  const median = (v: number[]) => { const a = [...v].sort((x, y) => x - y); return a.length ? a[Math.floor(a.length / 2)] : undefined; };
-  const doorZ = median(snap.doors.filter((d) => doorRooms(d, rooms).length).map((d) => d.xyzMm[2]));
-  const furnZ = median((snap.furniture ?? []).filter((f) => f.roomKey ? rooms.some((r) => r.key === f.roomKey) : roomOf(p2(f.xyzMm), rooms)).map((f) => f.bboxMinMm[2]));
+  const refZ = rooms[0].baseElevationMm;
+  const doorZ = storeyZ(snap.doors.filter((d) => doorRooms(d, rooms).length).map((d) => d.xyzMm[2]), refZ);
+  const furnZ = storeyZ((snap.furniture ?? []).filter((f) => f.roomKey ? rooms.some((r) => r.key === f.roomKey) : roomOf(p2(f.xyzMm), rooms)).map((f) => f.bboxMinMm[2]), refZ);
   const floorZ = doorZ ?? furnZ ?? rooms[0].baseElevationMm;
   let level = floorZ === undefined ? undefined : [...snap.levels].sort((a, b) => Math.abs(a.elevationMm - floorZ) - Math.abs(b.elevationMm - floorZ))[0];
   if (level && floorZ !== undefined && Math.abs(level.elevationMm - floorZ) > 1500) level = undefined;
   if (!level) level = snap.levels.find((l) => l.name === rooms[0].level);
   const levelName = level?.name ?? rooms[0].level;
   const baseZ = level?.elevationMm ?? floorZ ?? 0;
+  // This unit's storey runs from its floor to the next level up; doors, windows, furniture and devices outside it
+  // belong to another floor with the same plan.
+  const nextZ = Math.min(...snap.levels.map((l) => l.elevationMm).filter((z) => z > baseZ + 1000));
+  const inStorey = (z: number) => z >= baseZ - 500 && z < nextZ - 50;
   if (level && level.name !== rooms[0].level) warnings.push(`rooms carry level "${rooms[0].level}" (link); floor at ${Math.round(floorZ ?? baseZ)} mm → host level "${level.name}" (${level.elevationMm})`);
   const features: Feature[] = [];
   const parents: Record<string, string> = {};
@@ -240,6 +264,7 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
 
   // doors: anchored on the wall they sit in, tagged with the handle side as seen from inside the room
   for (const d of dedupeDoors(snap.doors)) {
+    if (!inStorey(d.xyzMm[2])) continue;
     const dp = p2(d.xyzMm);
     for (const r of doorRooms(d, rooms)) {
       const nw = nearestWall(dp, wallsByRoom.get(r.key)!);
@@ -256,6 +281,7 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
     }
   }
   for (const w of snap.windows ?? []) {
+    if (!inStorey(w.xyzMm[2])) continue;
     const wp = p2(w.xyzMm);
     for (const r of rooms) {
       const nw = nearestWall(wp, wallsByRoom.get(r.key)!);
@@ -269,7 +295,7 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
   const seen: { kind: string; c: Pt2 }[] = [];
   for (const f of snap.furniture ?? []) {
     const a = anchorKind(`${f.family ?? ""} ${f.type ?? ""}`, cfg);
-    if (!a) continue;
+    if (!a || !inStorey(f.bboxMinMm[2])) continue;
     const c = p2(f.xyzMm);
     const r = (f.roomKey && rooms.find((x) => x.key === f.roomKey)) || roomOf(c, rooms) || roomOf(bboxCenter(f), rooms);
     if (!r) continue;
@@ -293,7 +319,7 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
 
   // the engineer's devices
   const designed: Designed[] = [];
-  let belowFloor = 0;
+  let belowFloor = 0, aboveFloor = 0;
   for (const e of snap.elements) {
     if (!e.xyzMm) continue;
     const ep = p2(e.xyzMm);
@@ -304,8 +330,12 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
     if (!r) { r = nearestRoom(ep, rooms, cfg.hosting.wallAssignMaxMm ?? 400); inWall = !!r; }
     if (!r) continue;
     const z = e.xyzMm[2];
+    // Which floor: the device's own level when the snapshot names one (a ceiling light's origin can sit above the next
+    // level: Tpz TIKTOK at 3838 mm on a 0 / 3000 building), else its height.
+    const fz = snap.levels.find((l) => l.name === e.level)?.elevationMm ?? z;
     // Below this unit's floor: the device belongs to another floor (seen on real models at -350 / -5000); learning it would copy it into the wrong floor.
-    if (z < baseZ - 50) { belowFloor++; continue; }
+    if (fz < baseZ - 50) { belowFloor++; continue; }
+    if (fz >= nextZ - 50) { aboveFloor++; continue; }
     const nw = nearestWall(ep, wallsByRoom.get(r.key)!);
     const onWall = inWall || (nw && nw.dist <= 250);
     const host = e.hostCategory?.toLowerCase().includes("ceiling") || (!onWall && z - baseZ > 2000) ? "ceiling" : onWall ? "wall" : "level";
@@ -316,6 +346,7 @@ export function buildUnit(snap: ModelSnapshot, sel: UnitSelector, cfg: OfficeCon
         comments: e.parameters?.Comments?.trim() || undefined } });
   }
   if (belowFloor) warnings.push(`${belowFloor} designed device(s) below the unit floor were ignored (they belong to another floor)`);
+  if (aboveFloor) warnings.push(`${aboveFloor} designed device(s) at or above the next level were ignored (they belong to another floor)`);
   // stable parent order: by type, then largest area first, then position
   const parentOrder = [...rooms].sort((a, b) => roomTypes[a.key].localeCompare(roomTypes[b.key]) || b.areaM2 - a.areaM2 || (a.centerMm?.[0] ?? 0) - (b.centerMm?.[0] ?? 0) || (a.centerMm?.[1] ?? 0) - (b.centerMm?.[1] ?? 0)).map((r) => r.key);
 
